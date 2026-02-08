@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "A2UI Component Schema",
+  "description": "JSON schema for A2UI components",
+  "type": "object",
+  "properties": {
+    "componentType": {
+      "type": "string",
+      "enum": ["summary", "calendar", "task_list", "table"]
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "required": ["componentType", "data"]
+}
