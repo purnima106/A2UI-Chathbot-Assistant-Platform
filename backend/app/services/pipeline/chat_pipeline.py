@@ -1,40 +1,74 @@
-"""Chat processing pipeline.
+"""Simple pipeline for Phase 3 demo.
 
-Orchestrates: analyze -> anonymize -> LLM -> format -> restore
+This pipeline does NOT call an LLM. Instead it detects intent from the
+user message and returns trusted backend data (mock data) wrapped in a
+strict A2UI envelope. Validation is performed and any failure falls
+back to a safe text-only response.
 """
-from ..guardrails.presidio_analyzer import PresidioAnalyzer
-from ..guardrails.presidio_anonymizer import PresidioAnonymizer
-from ..llm.llm_client import LLMClient
-from ..a2ui.ui_formatter import UIFormatter
-from ..a2ui.ui_validator import UIValidator
+import uuid
+from app.data.mock_calendar import get_calendar_events
+from app.data.mock_tasks import get_tasks
+from app.data.mock_summary import get_summary
+from app.services.a2ui.ui_formatter import format_a2ui
+from app.services.a2ui.ui_validator import validate_a2ui
 
 
-class ChatPipeline:
-    def __init__(self):
-        self.analyzer = PresidioAnalyzer()
-        self.anonymizer = PresidioAnonymizer()
-        self.llm = LLMClient()
-        self.formatter = UIFormatter()
+def _make_id(prefix: str):
+    return f"{prefix}-{uuid.uuid4().hex[:8]}"
 
-    async def process(self, message: str) -> dict:
-        # 1) Detect PII
-        entities = self.analyzer.analyze(message)
 
-        # 2) Anonymize input for the LLM
-        redacted = self.anonymizer.anonymize(message, entities)
+def run_chat_pipeline(user_message: str):
+    """Decide UI components from intent, fetch backend data, format & validate.
 
-        # 3) Call LLM (prompt can include instructions to output JSON)
-        prompt = f"Convert the user message into a single A2UI JSON object. Message:\n\n{redacted}\n\nRespond with JSON containing 'component_type' and 'data' fields."
-        llm_out = await self.llm.generate(prompt)
+    Returns a strict A2UI dict.
+    """
+    user_message_lower = (user_message or "").lower()
+    components = []
 
-        # 4) Format/normalize the LLM output
-        a2ui = self.formatter.format(llm_out)
+    if "summary" in user_message_lower:
+        components.append({
+            "id": _make_id("summary"),
+            "type": "summary",
+            "title": "Your Summary",
+            "content": get_summary(),
+        })
 
-        # 5) Restore any placeholders in the structured response
-        restored = self.anonymizer.restore(a2ui)
+    if "calendar" in user_message_lower:
+        components.append({
+            "id": _make_id("calendar"),
+            "type": "calendar",
+            "title": "Upcoming Events",
+            "items": get_calendar_events(),
+        })
 
-        # 6) Validate UI type, schema and perform final safety checks
-        validator = UIValidator()
-        validated = validator.validate(restored)
+    if "task" in user_message_lower or "todo" in user_message_lower or "tasks" in user_message_lower:
+        components.append({
+            "id": _make_id("tasks"),
+            "type": "task_list",
+            "title": "Your Tasks",
+            "items": get_tasks(),
+        })
 
-        return validated
+    if not components:
+        components.append({
+            "id": _make_id("text"),
+            "type": "text",
+            "content": "I can show summaries, calendars, or tasks. Try asking for one.",
+        })
+
+    a2ui_response = format_a2ui(components)
+
+    try:
+        validate_a2ui(a2ui_response)
+    except Exception:
+        # Fallback safe response
+        safe = format_a2ui([
+            {
+                "id": _make_id("text"),
+                "type": "text",
+                "content": "Sorry, I couldn't prepare the requested UI. Please try a different request.",
+            }
+        ])
+        return safe
+
+    return a2ui_response

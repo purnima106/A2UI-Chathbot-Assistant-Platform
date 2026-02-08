@@ -1,26 +1,21 @@
 
-"""UI response formatter.
+"""A2UI formatter
 
-Simple formatter that accepts free text or JSON from the LLM and
-ensures a structured A2UI dict is returned.
+Provides a strict formatter used by the pipeline to wrap component
+lists into the A2UI envelope expected by the frontend.
 """
-import json
-from ...schemas.a2ui_response import A2UIResponse
 
+def format_a2ui(components):
+    """
+    Wrap a list of components into the strict A2UI response envelope.
 
-class UIFormatter:
-    def format(self, llm_output: str) -> dict:
-        """Try to parse LLM output as JSON; otherwise wrap as a summary."""
-        try:
-            parsed = json.loads(llm_output)
-            # Basic validation/shape enforcement
-            if isinstance(parsed, dict) and "component_type" in parsed and "data" in parsed:
-                return parsed
-        except Exception:
-            pass
+    components: list[dict]
+    returns: dict
+    """
+    if not isinstance(components, list):
+        raise TypeError("components must be a list")
 
-        # Fallback: build a simple summary component
-        return {
-            "component_type": "summary",
-            "data": {"title": "Assistant", "text": llm_output},
-        }
+    return {
+        "version": "1.0",
+        "components": components,
+    }
